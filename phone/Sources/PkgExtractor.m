@@ -1,3 +1,4 @@
+extern BOOL PXExtractDMG(NSURL *,NSURL *,void(^)(NSString *),NSDictionary **,NSError **);
 #import <Foundation/Foundation.h>
 #import <CommonCrypto/CommonDigest.h>
 #include <zlib.h>
@@ -26,7 +27,9 @@ static BOOL Exact(PXStream *s,void *p,NSUInteger n){return Read(s,p,n)==(NSInteg
 // Generic GOG XAR -> gzip -> old-ASCII CPIO extractor (supports any GOG Mac version of Hollow Knight or Silksong).
 BOOL PXExtractPackage(NSURL *input,NSURL *destination,void(^progress)(NSString *),NSDictionary **report,NSError **error){
  NSFileManager *fm=NSFileManager.defaultManager;NSString *source=input.URLByResolvingSymlinksInPath.path,*target=destination.URLByResolvingSymlinksInPath.path;if([target isEqual:source]||[fm fileExistsAtPath:target])return Fail(error,@"Choose a new extraction folder.");
- FILE *file=fopen(source.fileSystemRepresentation,"rb");if(!file)return Fail(error,@"Cannot read selected package.");uint8_t h[28];BOOL okay=fread(h,1,28,file)==28&&!memcmp(h,"xar!",4);uint64_t c=okay?BE64(h+8):0,u=okay?BE64(h+16):0;uint16_t hs=okay?((uint16_t)h[4]<<8|h[5]):0;
+ if([source.pathExtension.lowercaseString isEqual:@"dmg"])return PXExtractDMG(input,destination,progress,report,error);
+ FILE *file=fopen(source.fileSystemRepresentation,"rb");if(!file)return Fail(error,@"Cannot read selected package.");uint8_t h[28];BOOL okay=fread(h,1,28,file)==28&&!memcmp(h,"xar!",4);
+ if(!okay){fclose(file);return PXExtractDMG(input,destination,progress,report,error);}uint64_t c=okay?BE64(h+8):0,u=okay?BE64(h+16):0;uint16_t hs=okay?((uint16_t)h[4]<<8|h[5]):0;
  if(!okay||hs<28||h[6]!=0||h[7]!=1||BE32(h+24)!=1||!c||c>4*1024*1024||!u||u>4*1024*1024){fclose(file);return Fail(error,@"Unsupported PKG container (expected GOG XAR format).");}
  fseeko(file,0,SEEK_END);off_t length=ftello(file);if(length<0||(uint64_t)length<hs+c+20){fclose(file);return Fail(error,@"Truncated XAR container.");}fseeko(file,hs,SEEK_SET);NSMutableData *compressed=[NSMutableData dataWithLength:c],*xml=[NSMutableData dataWithLength:u];uLongf xmlSize=(uLongf)u;uint8_t expectedToc[20],tocHash[20];okay=fread(compressed.mutableBytes,1,c,file)==c&&uncompress(xml.mutableBytes,&xmlSize,compressed.bytes,(uLong)c)==Z_OK&&xmlSize==u&&fread(expectedToc,1,20,file)==20;CC_SHA1(compressed.bytes,(CC_LONG)c,tocHash);okay=okay&&!memcmp(tocHash,expectedToc,20);
  PXToc *toc=[PXToc new];NSXMLParser *parser=[[NSXMLParser alloc]initWithData:xml];parser.shouldResolveExternalEntities=NO;parser.delegate=toc;okay=okay&&[parser parse]&&!toc.duplicate;uint64_t off=0,bytes=0;okay=okay&&Number(toc.scripts[@"offset"],10,&off)&&Number(toc.scripts[@"length"],10,&bytes)&&off<=(uint64_t)length-hs-c&&bytes<=(uint64_t)length-hs-c-off&&[toc.scripts[@"encoding"] isEqual:@"application/octet-stream"];

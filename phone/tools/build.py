@@ -44,7 +44,7 @@ subprocess.run([
     'xcrun', '--sdk', 'iphoneos', 'clang', '-O2', '-target', 'arm64-apple-ios17.0',
     '-fobjc-arc', '-Wno-deprecated-declarations',
     '-framework', 'UIKit', '-framework', 'Foundation', '-framework', 'UniformTypeIdentifiers',
-    '-framework', 'QuartzCore', '-framework', 'CoreGraphics', '-lz',
+    '-framework', 'QuartzCore', '-framework', 'CoreGraphics', '-lz', '-lbz2', '-lcompression',
     '-Wl,-rpath,@executable_path/Frameworks',
     *[str(f) for f in sorted((root / 'Sources').glob('*.m'))],
     str(root / 'Vendor/lz4/lz4.c'), str(root / 'Vendor/lz4/lz4hc.c'),
