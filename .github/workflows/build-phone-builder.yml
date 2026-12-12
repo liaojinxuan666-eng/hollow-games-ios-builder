@@ -1,0 +1,63 @@
+name: Build Hollow Builder (TrollStore & LiveContainer)
+
+on:
+  workflow_dispatch:
+    inputs:
+      donor_ipa_url:
+        description: 'Official Hollow Builder release IPA URL (provides libHollowToolchain.dylib + base shims)'
+        required: false
+        default: 'https://github.com/huzaifahshahid71-ops/hollow-games-ios-builder/releases/download/phone-v1.0.0/Hollow-Builder-1.0.0-Unsigned.ipa'
+  push:
+    branches: [ main ]
+    paths:
+      - 'phone/**'
+      - 'profiles/silksong/converter/shim/overrides/AppKit*.m'
+      - '.github/workflows/build-phone-builder.yml'
+
+jobs:
+  build-ios-builder:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Xcode and iPhoneOS SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Download donor Hollow Builder IPA (toolchain + base shims)
+        env:
+          DONOR_URL: ${{ github.event.inputs.donor_ipa_url || 'https://github.com/huzaifahshahid71-ops/hollow-games-ios-builder/releases/download/phone-v1.0.0/Hollow-Builder-1.0.0-Unsigned.ipa' }}
+        run: |
+          curl -fL --retry 3 -o donor.ipa "$DONOR_URL"
+          ls -lh donor.ipa
+
+      - name: Build HollowBuilder-TrollStore.tipa
+        run: |
+          python3 phone/tools/build.py \
+            --output build_trollstore \
+            --profiles profiles \
+            --donor-ipa donor.ipa \
+            --trollstore
+
+      - name: Build HollowLoader-Builder-Unsigned.ipa (LiveContainer)
+        run: |
+          python3 phone/tools/build.py \
+            --output build_livecontainer \
+            --profiles profiles \
+            --donor-ipa donor.ipa
+
+      - name: Verify entitlements on TrollStore binary
+        run: |
+          codesign -d --entitlements :- build_trollstore/HollowLoader.app/HollowLoader
+          codesign -d --entitlements :- build_trollstore/HollowLoader.app/BuilderSupport/CompilerRunner
+
+      - name: Upload TrollStore .tipa & LiveContainer .ipa artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: HollowBuilder-Silksong-Mod
+          path: |
+            build_trollstore/HollowBuilder-TrollStore.tipa
+            build_livecontainer/HollowLoader-Builder-Unsigned.ipa
+          retention-days: 30
