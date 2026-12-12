@@ -1,4 +1,4 @@
-// Private Silksong overlay: verified desktop bindings, UIKit touch and GC input.
+// Silksong overlay: console-like auto-hide on controller connect, full bindings, UIKit touch & GC input.
 #import <UIKit/UIKit.h>
 #import <GameController/GameController.h>
 #import <objc/runtime.h>
@@ -24,7 +24,7 @@ static BOOL SKUtilityTag(NSInteger t){return t==-101||t==53||t==34||t==1||t==3||
 @property NSMutableSet<NSNumber *> *touchKeys,*padKeys,*sentKeys;
 @property NSMutableArray<UIButton *> *buttons;
 @property UIButton *modeButton;
-@property BOOL gameplay,showFPS,hideOptions;
+@property BOOL gameplay,showFPS,hideOptions,controllerConnected;
 @property NSInteger inputMode,layoutMode;
 @property UIView *panel;
 @property UILabel *fpsLabel;
@@ -52,6 +52,21 @@ static BOOL SKUtilityTag(NSInteger t){return t==-101||t==53||t==34||t==1||t==3||
  self.sentKeys=next;
 }
 - (void)releaseAll { [self.touchKeys removeAllObjects];[self.padKeys removeAllObjects];[self sync];self.stickTouch=nil;self.knob.center=CGPointMake(self.stick.bounds.size.width/2,self.stick.bounds.size.height/2); }
+- (BOOL)shouldHideTouchControls {
+ if(self.editing)return NO;
+ if(self.inputMode==1)return YES;
+ if(self.inputMode==0&&self.controllerConnected)return YES;
+ return NO;
+}
+- (void)updateControllerPresence {
+ BOOL connected=NO;
+ for(GCController *c in GCController.controllers)if(c.extendedGamepad){connected=YES;break;}
+ if(self.controllerConnected!=connected){
+  self.controllerConnected=connected;
+  [self releaseAll];
+  [self setNeedsLayout];
+ }
+}
 - (instancetype)initWithFrame:(CGRect)frame {
  if((self=[super initWithFrame:frame])) {
  self.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;self.multipleTouchEnabled=YES;self.customLayouts=[[NSUserDefaults.standardUserDefaults dictionaryForKey:@"SKCustomLayoutsV1"] mutableCopy]?:[NSMutableDictionary new];
@@ -65,13 +80,19 @@ static BOOL SKUtilityTag(NSInteger t){return t==-101||t==53||t==34||t==1||t==3||
  UIButton *b=[[SKHUDButton alloc]initWithFrame:CGRectZero];b.tag=[codes[i] integerValue];b.accessibilityLabel=titles[i];b.tintColor=UIColor.whiteColor;
  UIImage *image=[self icon:icons[codes[i]]];if(image){[b setImage:image forState:UIControlStateNormal];b.imageView.contentMode=UIViewContentModeScaleAspectFit;}else{[b setTitle:titles[i] forState:UIControlStateNormal];b.titleLabel.font=[UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];b.layer.borderWidth=1;b.layer.borderColor=UIColor.whiteColor.CGColor;b.layer.cornerRadius=8;}
  [b addTarget:self action:@selector(down:) forControlEvents:UIControlEventTouchDown];[b addTarget:self action:@selector(up:) forControlEvents:UIControlEventTouchUpInside|UIControlEventTouchUpOutside|UIControlEventTouchCancel];[self installEditGestures:b];[self.buttons addObject:b];[self addSubview:b];}
- NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;if(![defaults boolForKey:@"SKUniformUtilitiesV1"]){[defaults setBool:NO forKey:@"SKHideOptions"];[defaults setBool:YES forKey:@"SKUniformUtilitiesV1"];}self.gameplay=[defaults boolForKey:@"SKGameplayControls"];self.showFPS=[defaults boolForKey:@"SKShowFPS"];self.hideOptions=[defaults boolForKey:@"SKHideOptions"];self.inputMode=[defaults integerForKey:@"SKInputMode"];self.layoutMode=[defaults integerForKey:@"SKLayout"];
+ NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+ if(![defaults boolForKey:@"SKConsoleDefaultsV2"]){[defaults setBool:YES forKey:@"SKGameplayControls"];[defaults setBool:NO forKey:@"SKHideOptions"];[defaults setBool:YES forKey:@"SKUniformUtilitiesV1"];[defaults setBool:YES forKey:@"SKConsoleDefaultsV2"];}
+ self.gameplay=[defaults boolForKey:@"SKGameplayControls"];self.showFPS=[defaults boolForKey:@"SKShowFPS"];self.hideOptions=[defaults boolForKey:@"SKHideOptions"];self.inputMode=[defaults integerForKey:@"SKInputMode"];self.layoutMode=[defaults integerForKey:@"SKLayout"];
  self.modeButton=[[SKHUDButton alloc]initWithFrame:CGRectZero];[self.modeButton setImage:[self icon:@"PortOptionsGlyph"] forState:UIControlStateNormal];self.modeButton.tintColor=UIColor.whiteColor;self.modeButton.imageView.contentMode=UIViewContentModeScaleAspectFit;self.modeButton.backgroundColor=UIColor.clearColor;self.modeButton.layer.cornerRadius=12;self.modeButton.layer.borderWidth=1.25;self.modeButton.layer.borderColor=UIColor.whiteColor.CGColor;[self.modeButton addTarget:self action:@selector(showSettings) forControlEvents:UIControlEventTouchUpInside];self.modeButton.tag=-101;self.modeButton.accessibilityLabel=@"Port Options";[self installEditGestures:self.modeButton];[self addSubview:self.modeButton];
  self.fpsLabel=[UILabel new];self.fpsLabel.textColor=UIColor.whiteColor;self.fpsLabel.backgroundColor=UIColor.clearColor;self.fpsLabel.textAlignment=NSTextAlignmentRight;self.fpsLabel.layer.shadowColor=UIColor.blackColor.CGColor;self.fpsLabel.layer.shadowOpacity=.8;self.fpsLabel.layer.shadowRadius=2;self.fpsLabel.layer.shadowOffset=CGSizeMake(0,1);self.fpsLabel.font=[UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightMedium];[self addSubview:self.fpsLabel];
- __weak SKControls *weak=self;self.statusTimer=[NSTimer scheduledTimerWithTimeInterval:.5 repeats:YES block:^(NSTimer *timer){SKControls *v=weak;if(!v){[timer invalidate];return;}v.fpsLabel.text=[NSString stringWithFormat:@"%u FPS",ShimPresentedFPS()];if(!v.editing){NSDictionary *entry=v.customLayouts[[v layoutKey:v.modeButton]];v.modeButton.alpha=v.hideOptions&&!v.panel?.02:(entry[@"alpha"]?[entry[@"alpha"] doubleValue]:.65);}}];
- self.poll=[CADisplayLink displayLinkWithTarget:self selector:@selector(controllerTick:)];self.poll.preferredFrameRateRange=CAFrameRateRangeMake(30,30,30);[self.poll addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+ [self updateControllerPresence];
+ __weak SKControls *weak=self;self.statusTimer=[NSTimer scheduledTimerWithTimeInterval:.5 repeats:YES block:^(NSTimer *timer){SKControls *v=weak;if(!v){[timer invalidate];return;}v.fpsLabel.text=[NSString stringWithFormat:@"%u FPS",ShimPresentedFPS()];if(!v.editing){BOOL quiet=(v.hideOptions||[v shouldHideTouchControls])&&!v.panel;NSDictionary *entry=v.customLayouts[[v layoutKey:v.modeButton]];v.modeButton.alpha=quiet?.02:(entry[@"alpha"]?[entry[@"alpha"] doubleValue]:.65);}}];
+ self.poll=[CADisplayLink displayLinkWithTarget:self selector:@selector(controllerTick:)];
+ [self.poll addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
  [self applyFPS];
  [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(releaseAll) name:UIApplicationWillResignActiveNotification object:nil];
+ [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateControllerPresence) name:GCControllerDidConnectNotification object:nil];
+ [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateControllerPresence) name:GCControllerDidDisconnectNotification object:nil];
  }return self;
 }
 - (void)saveSettings {
@@ -79,9 +100,11 @@ static BOOL SKUtilityTag(NSInteger t){return t==-101||t==53||t==34||t==1||t==3||
  [self setNeedsLayout];
 }
 - (void)applyFPS {
- int fps=ShimTargetFPS();self.poll.preferredFrameRateRange=CAFrameRateRangeMake(fps==120?80:60,fps,fps);
+ int maxHz=(int)UIScreen.mainScreen.maximumFramesPerSecond;
+ int fps=MIN(ShimTargetFPS(),maxHz>=120?120:60);
+ self.poll.preferredFrameRateRange=CAFrameRateRangeMake(fps==120?80:60,fps,fps);
  Dl_info info={0};if(dladdr((const void *)ShimPostVirtualKey,&info)&&info.dli_fname){NSString *path=[[@(info.dli_fname) stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"libShim_CoreVideo.dylib"];void *h=dlopen(path.UTF8String,RTLD_LAZY|RTLD_NOLOAD);void(*setFPS)(int)=h?dlsym(h,"ShimCVSetTargetFPS"):NULL;if(setFPS)setFPS(fps);else NSLog(@"SHIM frame-rate adapter unavailable");}
- NSLog(@"SHIM Silksong requested frame rate %d",fps);
+ NSLog(@"SHIM Silksong requested frame rate %d (display max %d)",fps,maxHz);
 }
 - (void)changed:(UIControl *)c {
  [self releaseAll];switch(c.tag){case 100:self.inputMode=((UISegmentedControl *)c).selectedSegmentIndex;break;case 101:self.layoutMode=((UISegmentedControl *)c).selectedSegmentIndex;break;case 102:self.gameplay=((UISegmentedControl *)c).selectedSegmentIndex==1;break;case 103:self.showFPS=((UISwitch *)c).on;break;case 104:self.hideOptions=((UISwitch *)c).on;break;case 105:[NSUserDefaults.standardUserDefaults setInteger:((UISegmentedControl *)c).selectedSegmentIndex==1?120:60 forKey:@"SKTargetFPS"];[self applyFPS];break;}[self saveSettings];
@@ -94,11 +117,11 @@ static BOOL SKUtilityTag(NSInteger t){return t==-101||t==53||t==34||t==1||t==3||
  UIScrollView *scroll=[[UIScrollView alloc]initWithFrame:self.panel.bounds];scroll.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;[self.panel addSubview:scroll];UIStackView *stack=[UIStackView new];stack.axis=UILayoutConstraintAxisVertical;stack.spacing=11;stack.translatesAutoresizingMaskIntoConstraints=NO;[scroll addSubview:stack];
  [NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:20],[stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-20],[stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:16],[stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-16],[stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-40]]];
  [self addLabel:@"Silksong • Controls & Display" stack:stack];
- NSArray *labels=@[@"Input",@"Button layout",@"Controls",@"Show actual FPS",@"Hide Options button",@"Frame rate"];
+ NSArray *labels=@[@"Input (Auto hides touch with controller)",@"Button layout",@"Touch controls",@"Show actual FPS",@"Hide Options button",@"Frame rate"];
  for(NSInteger i=0;i<6;i++){[self addLabel:labels[i] stack:stack];UIControl *control;
- if(i==3||i==4){UISwitch *v=[UISwitch new];v.on=i==3?self.showFPS:self.hideOptions;control=v;}else{NSArray *names=i==0?@[@"Touch + controller",@"Controller only",@"Touch only"]:i==1?@[@"Right hand",@"Left hand",@"Compact"]:i==2?@[@"Menu",@"Play"]:@[@"60 Hz",@"120 Hz"];UISegmentedControl *v=[[UISegmentedControl alloc]initWithItems:names];v.backgroundColor=[UIColor colorWithWhite:.8 alpha:1];v.selectedSegmentIndex=i==0?self.inputMode:i==1?self.layoutMode:i==2?self.gameplay:ShimTargetFPS()==120;if(i==5)[v setEnabled:UIScreen.mainScreen.maximumFramesPerSecond>=120 forSegmentAtIndex:1];control=v;}control.tag=100+i;[control addTarget:self action:@selector(changed:) forControlEvents:UIControlEventValueChanged];[stack addArrangedSubview:control];}
+ if(i==3||i==4){UISwitch *v=[UISwitch new];v.on=i==3?self.showFPS:self.hideOptions;control=v;}else{NSArray *names=i==0?@[@"Auto (Controller hides touch)",@"Controller only",@"Touch only"]:i==1?@[@"Right hand",@"Left hand",@"Compact"]:i==2?@[@"Menu",@"Play"]:@[@"60 Hz",@"120 Hz"];UISegmentedControl *v=[[UISegmentedControl alloc]initWithItems:names];v.backgroundColor=[UIColor colorWithWhite:.8 alpha:1];v.selectedSegmentIndex=i==0?self.inputMode:i==1?self.layoutMode:i==2?self.gameplay:ShimTargetFPS()==120;if(i==5)[v setEnabled:UIScreen.mainScreen.maximumFramesPerSecond>=120 forSegmentAtIndex:1];control=v;}control.tag=100+i;[control addTarget:self action:@selector(changed:) forControlEvents:UIControlEventValueChanged];[stack addArrangedSubview:control];}
  UIButton *edit=[UIButton buttonWithType:UIButtonTypeSystem];[edit setTitle:@"Customize button positions, size & opacity" forState:UIControlStateNormal];[edit addTarget:self action:@selector(beginEditing) forControlEvents:UIControlEventTouchUpInside];[stack addArrangedSubview:edit];
- [self addLabel:@"Tap the Options spot to reopen a hidden button. Switch Menu/Play controls here. Hold Map after obtaining a map in the game. Connect a controller in iPhone Bluetooth settings. 120 Hz requests a higher rate; the FPS counter shows what is actually presented." stack:stack];
+ [self addLabel:@"Connecting a controller automatically hides touch controls and dims the Options button for a clean console-like screen. Tap the top-left Options area anytime to reopen settings." stack:stack];
  UIButton *done=[UIButton buttonWithType:UIButtonTypeSystem];[done setTitle:@"Done" forState:UIControlStateNormal];[done addTarget:self action:@selector(closeSettings) forControlEvents:UIControlEventTouchUpInside];[stack addArrangedSubview:done];[self setNeedsLayout];
 }
 - (UIImage *)icon:(NSString *)name {
@@ -186,6 +209,7 @@ static BOOL SKUtilityTag(NSInteger t){return t==-101||t==53||t==34||t==1||t==3||
 
 - (void)layoutSubviews {
  [super layoutSubviews];CGFloat l=MAX(16,self.safeAreaInsets.left+8),r=self.bounds.size.width-MAX(16,self.safeAreaInsets.right+8),h=self.bounds.size.height,b=MAX(14,self.safeAreaInsets.bottom+8),t=MAX(10,self.safeAreaInsets.top+6),u=self.layoutMode==2?.82:1;
+ BOOL hideTouch=[self shouldHideTouchControls];
  self.stick.hidden=NO;self.modeButton.hidden=NO;self.stick.frame=CGRectMake(l+16,h-b-114,90,90);self.modeButton.frame=CGRectMake(l+212,t+36,100,52);
  for(UIButton *v in self.buttons){v.hidden=!self.gameplay;CGFloat x=0,y=0,w=64,ht=64;
  switch(v.tag){
@@ -206,11 +230,12 @@ static BOOL SKUtilityTag(NSInteger t){return t==-101||t==53||t==34||t==1||t==3||
  if(self.layoutMode==2&&![self isUtility:v]){x=r-(r-x)*u;y=h-b-(h-b-y)*u;w*=u;ht*=u;}
  v.frame=CGRectMake(x,y,w,ht);if(self.layoutMode==1){CGRect f=v.frame;f.origin.x=self.bounds.size.width-CGRectGetMaxX(f);v.frame=f;}
  if([self isUtility:v]){v.layer.borderWidth=1.25;v.layer.borderColor=UIColor.whiteColor.CGColor;v.layer.cornerRadius=12;}
- [self applyCustom:v];if(self.inputMode==1&&!self.editing)v.hidden=YES;
+ [self applyCustom:v];if(hideTouch)v.hidden=YES;
  }
  if(self.layoutMode==1){CGRect f=self.stick.frame;f.origin.x=self.bounds.size.width-CGRectGetMaxX(f);self.stick.frame=f;}
  if(self.layoutMode==1){CGRect f=self.modeButton.frame;f.origin.x=self.bounds.size.width-CGRectGetMaxX(f);self.modeButton.frame=f;}
- self.modeButton.layer.borderWidth=1.25;self.modeButton.layer.borderColor=UIColor.whiteColor.CGColor;[self applyCustom:self.stick];[self applyCustom:self.modeButton];if(self.inputMode==1&&!self.editing)self.stick.hidden=YES;
+ self.modeButton.layer.borderWidth=1.25;self.modeButton.layer.borderColor=UIColor.whiteColor.CGColor;[self applyCustom:self.stick];[self applyCustom:self.modeButton];if(hideTouch)self.stick.hidden=YES;
+ if(!self.editing&&!self.panel&&(self.hideOptions||hideTouch))self.modeButton.alpha=.02;
  self.stick.userInteractionEnabled=self.editing;if(!self.stickTouch){CGFloat z=self.stick.bounds.size.width;self.knob.bounds=CGRectMake(0,0,z*.32,z*.32);self.knob.center=CGPointMake(z/2,self.stick.bounds.size.height/2);}
  self.fpsLabel.frame=CGRectMake(r-90,t,90,22);self.fpsLabel.hidden=!self.showFPS||self.editing;
  if(self.panel){self.panel.frame=CGRectInset(self.bounds,MAX(20,self.safeAreaInsets.left+10),12);[self bringSubviewToFront:self.panel];}
@@ -231,9 +256,9 @@ static BOOL SKUtilityTag(NSInteger t){return t==-101||t==53||t==34||t==1||t==3||
  [self.padKeys removeAllObjects];if(self.panel||self.editing||self.inputMode==2){[self sync];return;}if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive){[self sync];return;}
  for(GCController *c in GCController.controllers){GCExtendedGamepad *p=c.extendedGamepad;if(!p)continue;
  if(p.dpad.left.pressed||p.leftThumbstick.xAxis.value<-.35)[self.padKeys addObject:@123];if(p.dpad.right.pressed||p.leftThumbstick.xAxis.value>.35)[self.padKeys addObject:@124];if(p.dpad.up.pressed||p.leftThumbstick.yAxis.value>.35)[self.padKeys addObject:@126];if(p.dpad.down.pressed||p.leftThumbstick.yAxis.value<-.35)[self.padKeys addObject:@125];
- if(p.buttonA.pressed)[self.padKeys addObject:self.gameplay?@6:@36];
- if(p.buttonB.pressed)[self.padKeys addObject:self.gameplay?@0:@53];
- if(self.gameplay){
+ // Always active full console bindings: Z (Jump/Confirm) and A/X/Y/Triggers/Bumpers without needing manual mode switch.
+ if(p.buttonA.pressed)[self.padKeys addObject:@6];
+ if(p.buttonB.pressed)[self.padKeys addObject:@0];
  if(p.buttonX.pressed)[self.padKeys addObject:@7];
  if(p.buttonY.pressed)[self.padKeys addObject:@2];
  if(p.rightTrigger.pressed)[self.padKeys addObject:@8];
@@ -241,7 +266,6 @@ static BOOL SKUtilityTag(NSInteger t){return t==-101||t==53||t==34||t==1||t==3||
  if(p.rightShoulder.pressed)[self.padKeys addObject:@3];
  if(p.leftShoulder.pressed)[self.padKeys addObject:@48];
  if(p.rightThumbstickButton.pressed)[self.padKeys addObject:@9];
- }
  if(p.buttonMenu.pressed)[self.padKeys addObject:@53];
  if(p.buttonOptions.pressed)[self.padKeys addObject:@34];
  if([p isKindOfClass:GCDualShockGamepad.class]&&((GCDualShockGamepad *)p).touchpadButton.pressed)[self.padKeys addObject:@34];
@@ -252,5 +276,5 @@ static BOOL SKUtilityTag(NSInteger t){return t==-101||t==53||t==34||t==1||t==3||
 @end
 __attribute__((constructor)) static void SKInstallControls(void) {
  dispatch_async(dispatch_get_main_queue(),^{__block SKControls *overlay;__block NSUInteger attempts=0;
- [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer){for(UIScene *s in UIApplication.sharedApplication.connectedScenes){if(![s isKindOfClass:UIWindowScene.class])continue;for(UIWindow *w in ((UIWindowScene *)s).windows){if(!w.isKeyWindow||!w.rootViewController.view)continue;UIView *root=w.rootViewController.view;if(!overlay){overlay=[[SKControls alloc]initWithFrame:root.bounds];[root addSubview:overlay];NSLog(@"SHIM Silksong touch menu/gameplay controls installed");}[root bringSubviewToFront:overlay];return;}}if(!overlay&&++attempts>30)[timer invalidate];}];});
+ [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer){for(UIScene *s in UIApplication.sharedApplication.connectedScenes){if(![s isKindOfClass:UIWindowScene.class])continue;for(UIWindow *w in ((UIWindowScene *)s).windows){if(!w.isKeyWindow||!w.rootViewController.view)continue;UIView *root=w.rootViewController.view;if(!overlay){overlay=[[SKControls alloc]initWithFrame:root.bounds];[root addSubview:overlay];NSLog(@"SHIM Silksong console-ready controls installed");}[root bringSubviewToFront:overlay];return;}}if(!overlay&&++attempts>30)[timer invalidate];}];});
 }
