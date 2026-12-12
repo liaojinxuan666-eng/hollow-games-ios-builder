@@ -783,6 +783,7 @@ static NSUInteger ShimMacModifiers(UIKeyModifierFlags f) {
 - (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation { return UIInterfaceOrientationLandscapeRight; }
 - (BOOL)prefersStatusBarHidden { return YES; }
 - (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
+- (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeAll; }
 - (BOOL)canBecomeFirstResponder { return YES; }
 - (void)viewDidAppear:(BOOL)animated { [super viewDidAppear:animated]; [self becomeFirstResponder]; }
 - (void)sendPresses:(NSSet<UIPress *> *)presses down:(BOOL)down {
