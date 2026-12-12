@@ -57,7 +57,7 @@ NSData *HLConvertMacMachO(NSData *input,NSDictionary<NSString *,NSString *> *imp
  }
  if(position!=end||!platform )return HLMachOFail(error,@"Missing build version.");
  for(NSString *old in aliases){NSString *new=aliases[old];NSData *a=[old dataUsingEncoding:NSUTF8StringEncoding],*b=[new dataUsingEncoding:NSUTF8StringEncoding];if(!a.length||a.length!=b.length||memchr(a.bytes,0,a.length)||memchr(b.bytes,0,b.length)||linkEnd<=linkStart)return HLMachOFail(error,@"Invalid equal-length import alias.");NSUInteger count=0;
-  for(uint64_t at=linkStart;at+a.length<linkEnd;at++)if(!memcmp(bytes+at,a.bytes,a.length)&&bytes[at+a.length]==0&&(at==linkStart||bytes[at-1]==0)){memcpy(bytes+at,b.bytes,b.length);count++;at+=a.length;}
+  for(uint64_t at=linkStart;at+a.length<linkEnd;at++)if(!memcmp(bytes+at,a.bytes,a.length)&&bytes[at+a.length]==0){memcpy(bytes+at,b.bytes,b.length);count++;at+=a.length;}
   if(count==0)return HLMachOFail(error,[NSString stringWithFormat:@"Expected import alias %@ not found in LINKEDIT.",old]);
  }
  return output;

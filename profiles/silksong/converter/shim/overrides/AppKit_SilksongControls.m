@@ -698,7 +698,8 @@ static const NSInteger SKPogoTag = -102;
     if (self.panel) return [super hitTest:p withEvent:e] ?: self.panel;
     if (self.editing) return [super hitTest:p withEvent:e] ?: self;
     if ([self shouldHideTouchControls]) return nil;
-    return self; // Capture all gameplay touches for floating stick + slide-to-press
+    if ([self buttonAtPoint:p] || [self isPointInStickZone:p]) return self;
+    return nil; // Pass through center/menu taps to AppKit mouse events
 }
 
 // Keep tag 46 as saved-layout identity; its action is QuickMap (Tab).
